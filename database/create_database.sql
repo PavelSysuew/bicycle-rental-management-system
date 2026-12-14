@@ -1,6 +1,4 @@
--- При первом запуске отдельно выполните CREATE DATABASE bicycle_rental.
--- Этот файл выполняется после подключения к созданной базе.
-SET LOCAL search_path TO public;
+CREATE DATABASE bucycle_rental;
 
 CREATE TABLE bicycle_types (
     bicycle_type_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

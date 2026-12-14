@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Готовые к выдаче велосипеды</title>
+</head>
+<body>
+    <h1>Готовые к выдаче велосипеды</h1>
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Пункт</th>
+                <th scope="col">Модель</th>
+                <th scope="col">Серийный номер</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for bicycle in bicycles %}
+            <tr>
+                <td>{{ bicycle.address }}</td>
+                <td>{{ bicycle.model }}</td>
+                <td>{{ bicycle.serial_number }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3">Готовых к выдаче велосипедов пока нет.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</body>
+</html>
