@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Кабинет · Велопрокат{% endblock %}
+{% block content %}
+<section class="intro">
+    <span class="role-label">{{ person.label }}</span>
+    <h1>{{ person.forename }} {{ person.surname }}</h1>
+</section>
+
+{% if message %}<p class="notice notice-success" role="status">{{ message }}</p>{% endif %}
+{% if person.role == 'customer' %}
+<p class="dashboard-link"><a class="button-link" href="/bicycles">Найти велосипед</a></p>
+{% endif %}
+
+{% for section in sections %}
+<section class="results dashboard-section">
+    <div class="results-heading"><h2>{{ section.title }}</h2></div>
+    {% if section.rows %}
+    <div class="table-scroll">
+        <table>
+            <thead>
+                <tr>{% for key, label in section.columns %}<th scope="col">{{ label }}</th>{% endfor %}</tr>
+            </thead>
+            <tbody>
+                {% for row in section.rows %}
+                <tr>{% for key, label in section.columns %}<td>{{ row[key] | display }}</td>{% endfor %}</tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="notice">Записей пока нет.</p>
+    {% endif %}
+</section>
+{% endfor %}
+
+{% if person.role == 'technical_support_specialist' %}
+<section class="results dashboard-section">
+    <div class="results-heading"><h2>Запросы, назначенные мне</h2></div>
+    {% for item in support_requests %}
+    <article class="ticket">
+        <div class="ticket-heading">
+            <h3>Запрос №{{ item.request_id }}</h3>
+            <span class="result-count">{{ item.status | display }}</span>
+        </div>
+        <p>{{ item.text }}</p>
+        {% if item.status == 'pending' %}
+        <form class="ticket-form" action="/requests/{{ item.request_id }}/resolve" method="post">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <label for="response-{{ item.request_id }}">Ответ
+                <textarea id="response-{{ item.request_id }}" name="response" rows="3" maxlength="1000" required></textarea>
+            </label>
+            <div class="filter-actions">
+                <button type="submit" name="decision" value="approved">Одобрить</button>
+                <button class="secondary-button" type="submit" name="decision" value="rejected">Отклонить</button>
+            </div>
+        </form>
+        {% elif item.response %}
+        <p class="ticket-response">{{ item.response }}</p>
+        {% endif %}
+    </article>
+    {% else %}
+    <p class="notice">Назначенных запросов пока нет.</p>
+    {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

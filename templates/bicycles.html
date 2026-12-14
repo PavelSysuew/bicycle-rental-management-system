@@ -1,42 +1,92 @@
-<!doctype html>
-<html lang="ru">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Готовые к выдаче велосипеды</title>
-</head>
-<body>
-    <h1>Готовые к выдаче велосипеды</h1>
-    <form action="/bicycles" method="get">
-    <label for="start_at">Начало проката (МСК)</label>
-    <input id="start_at" name="start_at" type="datetime-local"
-           value="{{ request.query_params.get('start_at', '') }}" required>
+{% extends "base.html" %}
+{% block title %}Каталог велосипедов{% endblock %}
+{% block content %}
+        <section class="intro" aria-labelledby="page-title">
+            <h1 id="page-title">Каталог велосипедов</h1>
+            <p>Выберите пункт и время проката, чтобы найти подходящий велосипед.</p>
+        </section>
 
-    <label for="end_at">Окончание проката (МСК)</label>
-    <input id="end_at" name="end_at" type="datetime-local"
-           value="{{ request.query_params.get('end_at', '') }}" required>
+        <form class="filters" action="/bicycles" method="get" aria-label="Фильтры каталога">
+            <div class="filter-fields">
+                <label for="station_id">Пункт проката
+                    <select id="station_id" name="station_id">
+                        <option value="">Все работающие пункты</option>
+                        {% for station in stations %}
+                        <option value="{{ station.station_id }}"{% if station.station_id == station_id %} selected{% endif %}>
+                            {{ station.address }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </label>
 
-    <button type="submit">Найти велосипеды</button>
-</form>
-    <table>
-        <thead>
-            <tr>
-                <th scope="col">Пункт</th>
-                <th scope="col">Модель</th>
-                <th scope="col">Серийный номер</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for bicycle in bicycles %}
-            <tr>
-                <td>{{ bicycle.address }}</td>
-                <td>{{ bicycle.model }}</td>
-                <td>{{ bicycle.serial_number }}</td>
-            </tr>
+                <label for="start_at">Начало проката (МСК)
+                    <input id="start_at" name="start_at" type="datetime-local"
+                           value="{{ request.query_params.get('start_at', '') }}">
+                </label>
+
+                <label for="end_at">Окончание проката (МСК)
+                    <input id="end_at" name="end_at" type="datetime-local"
+                           value="{{ request.query_params.get('end_at', '') }}">
+                </label>
+            </div>
+
+            <div class="filter-actions">
+                <button type="submit">Найти велосипеды</button>
+                {% if has_filters or error %}
+                <a class="reset-link" href="/bicycles">Сбросить</a>
+                {% endif %}
+            </div>
+        </form>
+
+        {% if not request.session.get('account') %}
+        <p class="catalogue-hint"><a href="/login">Войдите как клиент</a>, чтобы забронировать велосипед.</p>
+        {% elif request.session.get('account') == 'client' and not can_book and not error %}
+        <p class="catalogue-hint">Укажите начало и окончание проката, чтобы появилась кнопка бронирования.</p>
+        {% endif %}
+
+        {% if error %}
+        <p class="notice notice-error" role="alert">{{ error }}</p>
+        {% else %}
+        <section class="results" aria-labelledby="results-title">
+            <div class="results-heading">
+                <h2 id="results-title">Готовы к выдаче</h2>
+                <span class="result-count">Найдено: {{ bicycles | length }}</span>
+            </div>
+
+            {% if bicycles %}
+            <div class="table-scroll"><table>
+                <thead>
+                    <tr>
+                        <th scope="col">Модель</th>
+                        <th scope="col">Пункт проката</th>
+                        <th scope="col">Серийный номер</th>
+                        {% if can_book %}<th scope="col">Бронь</th>{% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for bicycle in bicycles %}
+                    <tr>
+                        <td class="model">{{ bicycle.model }}</td>
+                        <td>{{ bicycle.address }}</td>
+                        <td class="serial">{{ bicycle.serial_number }}</td>
+                        {% if can_book %}
+                        <td>
+                            <form action="/bookings" method="post">
+                                <input type="hidden" name="csrf" value="{{ csrf }}">
+                                <input type="hidden" name="bicycle_id" value="{{ bicycle.bicycle_id }}">
+                                <input type="hidden" name="start_at" value="{{ request.query_params.get('start_at') }}">
+                                <input type="hidden" name="end_at" value="{{ request.query_params.get('end_at') }}">
+                                <button class="small-button" type="submit" aria-label="Забронировать {{ bicycle.serial_number }}">Забронировать</button>
+                            </form>
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table></div>
             {% else %}
-            <tr><td colspan="3">Готовых к выдаче велосипедов пока нет.</td></tr>
-            {% endfor %}
-        </tbody>
-    </table>
-</body>
-</html>
+            <p class="notice">Подходящих велосипедов нет. Выберите другой пункт или время.</p>
+            {% endif %}
+        </section>
+        {% endif %}
+{% endblock %}

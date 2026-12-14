@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Сообщение · Велопрокат{% endblock %}
+{% block content %}
+<section class="intro">
+    <h1>Не удалось выполнить действие</h1>
+    <p role="alert">{{ error }}</p>
+</section>
+<p><a href="/bicycles">Вернуться в каталог</a></p>
+{% endblock %}
