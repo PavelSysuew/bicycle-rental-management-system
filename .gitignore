@@ -13,6 +13,7 @@ htmlcov/
 .env
 .env.*
 !.env.example
+.pgpass
 *.pem
 *.key
 
@@ -22,7 +23,16 @@ htmlcov/
 *.sqlite3
 pgdata/
 
+# Local logs
+*.log
+
 # Editor / OS
+/.vscode/
 .idea/
 .DS_Store
 *.swp
+*.swo
+*~
+
+# Local Codex instructions
+/AGENTS.md

@@ -7,6 +7,17 @@
 </head>
 <body>
     <h1>Готовые к выдаче велосипеды</h1>
+    <form action="/bicycles" method="get">
+    <label for="start_at">Начало проката (МСК)</label>
+    <input id="start_at" name="start_at" type="datetime-local"
+           value="{{ request.query_params.get('start_at', '') }}" required>
+
+    <label for="end_at">Окончание проката (МСК)</label>
+    <input id="end_at" name="end_at" type="datetime-local"
+           value="{{ request.query_params.get('end_at', '') }}" required>
+
+    <button type="submit">Найти велосипеды</button>
+</form>
     <table>
         <thead>
             <tr>
