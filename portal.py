@@ -173,10 +173,10 @@ def dashboard_sections(connection, person):
             ("serial_number", "Велосипед"), ("job_type", "Работа"),
             ("status", "Статус"), ("started_at", "Начало"),
         ), queries.SERVICE_JOBS, station, "jobs")
-        add("Заявки на списание", WRITE_OFF_COLUMNS, queries.WRITE_OFF_REQUESTS, station, "write_offs")
+        add("Заявки на списание", WRITE_OFF_COLUMNS, queries.WRITE_OFF_REQUESTS, station)
     elif role == "station_administrator":
         add("Прокаты моего пункта", RENTAL_COLUMNS, queries.STATION_RENTALS, station)
-        add("Заявки на списание", WRITE_OFF_COLUMNS, queries.WRITE_OFF_REQUESTS, station)
+        add("Заявки на списание", WRITE_OFF_COLUMNS, queries.WRITE_OFF_REQUESTS, station, "write_offs")
         add("Повреждения", (
             ("serial_number", "Велосипед"), ("description", "Повреждение"),
             ("responsibility", "Ответственный"), ("status", "Статус"),
@@ -190,6 +190,9 @@ def dashboard_sections(connection, person):
             ("address", "Пункт"), ("fleet_count", "Всего"),
             ("available_count", "Готовы к выдаче"), ("workshop_count", "На осмотре или обслуживании"),
         ), staff_queries.NETWORK_INCIDENTS)
+        add("Сотрудники сети", (
+            ("forename", "Имя"), ("surname", "Фамилия"), ("position", "Должность"), ("address", "Пункт"),
+        ), staff_queries.NETWORK_STAFF)
     if role in ("rental_assistant", "station_administrator"):
         add("Мои обращения в поддержку", (
             ("request_id", "№"), ("text", "Запрос"), ("status", "Статус"), ("response", "Ответ"),
@@ -288,3 +291,192 @@ def resolve_request(
 
     request.session["message"] = f"Ответ на запрос №{request_id} сохранён."
     return RedirectResponse("/dashboard", status_code=303)
+
+
+def staff_parameters(person, record_id):
+    return {"record": record_id, "station": person["station_id"], "employee": person["person_id"]}
+
+
+def finish_action(request, message):
+    request.session["message"] = message
+    return RedirectResponse("/dashboard", status_code=303)
+
+
+@router.post("/rentals/{rental_id}/handover")
+def handover(
+    request: Request,
+    rental_id: int,
+    action: str = Form(),
+    csrf: str = Form(),
+):
+    check_csrf(request, csrf)
+    if action not in ("issue", "return"):
+        raise HTTPException(400, "Выберите выдачу или возврат.")
+
+    with connect_database() as connection:
+        person = require_role(connection, request, "rental_assistant")
+        parameters = staff_parameters(person, rental_id)
+        bicycle = connection.execute(
+            staff_queries.LOCK_RENTAL_BICYCLE, (rental_id, person["station_id"])
+        ).fetchone()
+        if bicycle is None:
+            raise HTTPException(403, "Этот прокат не относится к вашему пункту.")
+
+        if action == "issue":
+            updated = connection.execute(staff_queries.ISSUE_RENTAL, parameters).fetchone()
+            if updated is None:
+                raise HTTPException(409, "Выдать можно доступный велосипед по оплаченной брони в её интервале и в работающем пункте.")
+            connection.execute(staff_queries.SET_BICYCLE_STATUS, ("rented", bicycle["bicycle_id"]))
+        else:
+            updated = connection.execute(staff_queries.RETURN_RENTAL, parameters).fetchone()
+            if updated is None:
+                raise HTTPException(409, "Вернуть можно велосипед, который сейчас в этом прокате.")
+            connection.execute(staff_queries.SET_BICYCLE_STATUS, ("under_inspection", bicycle["bicycle_id"]))
+            connection.execute(staff_queries.ADD_INSPECTION, (bicycle["bicycle_id"],))
+
+    message = "Велосипед выдан." if action == "issue" else "Возврат сохранён. Создана задача на осмотр."
+    return finish_action(request, message)
+
+
+JOB_BICYCLE_STATUSES = {
+    "inspection": "under_inspection",
+    "scheduled_maintenance": "under_maintenance",
+    "repair": "under_repair",
+}
+
+
+@router.post("/service-jobs/{job_id}/change")
+def change_service_job(request: Request, job_id: int, action: str = Form(), csrf: str = Form()):
+    check_csrf(request, csrf)
+    if action not in ("start", "finish"):
+        raise HTTPException(400, "Выберите начало или завершение работы.")
+
+    with connect_database() as connection:
+        person = require_role(connection, request, "mechanic")
+        locked = connection.execute(
+            staff_queries.LOCK_JOB_BICYCLE, (job_id, person["station_id"])
+        ).fetchone()
+        if locked is None:
+            raise HTTPException(403, "Эта работа не относится к вашему пункту.")
+
+        statement = staff_queries.START_JOB if action == "start" else staff_queries.COMPLETE_JOB
+        job = connection.execute(statement, staff_parameters(person, job_id)).fetchone()
+        if job is None:
+            raise HTTPException(409, "Работа уже изменилась, назначена другому механику или велосипед занят.")
+
+        if action == "start":
+            connection.execute(
+                staff_queries.SET_BICYCLE_STATUS, (JOB_BICYCLE_STATUSES[job["job_type"]], job["bicycle_id"])
+            )
+        elif job["job_type"] == "inspection":
+            connection.execute(staff_queries.RELEASE_BICYCLE, (job["bicycle_id"],))
+
+    return finish_action(request, "Работа начата." if action == "start" else "Работа завершена.")
+
+
+@router.post("/service-jobs/{job_id}/damage")
+def report_damage(
+    request: Request,
+    job_id: int,
+    description: str = Form(),
+    cause: str = Form(),
+    responsibility: str = Form(),
+    csrf: str = Form(),
+):
+    check_csrf(request, csrf)
+    if not description.strip() or not cause.strip() or responsibility not in ("customer", "company"):
+        raise HTTPException(400, "Укажите описание, причину и ответственного.")
+
+    with connect_database() as connection:
+        person = require_role(connection, request, "mechanic")
+        locked = connection.execute(
+            staff_queries.LOCK_JOB_BICYCLE, (job_id, person["station_id"])
+        ).fetchone()
+        if locked is None:
+            raise HTTPException(403, "Эта работа не относится к вашему пункту.")
+        parameters = staff_parameters(person, job_id)
+        parameters.update(description=description.strip(), cause=cause.strip(), responsibility=responsibility)
+        saved = connection.execute(staff_queries.REPORT_DAMAGE, parameters).fetchone()
+        if saved is None:
+            raise HTTPException(409, "Повреждение можно добавить к своей текущей работе. За повреждение при плановом обслуживании отвечает компания.")
+
+    return finish_action(request, "Повреждение зарегистрировано и ожидает рассмотрения.")
+
+
+@router.post("/write-offs")
+def submit_write_off(request: Request, bicycle_id: int = Form(), reason: str = Form(), csrf: str = Form()):
+    check_csrf(request, csrf)
+    if not reason.strip():
+        raise HTTPException(400, "Укажите причину списания.")
+    with connect_database() as connection:
+        person = require_role(connection, request, "mechanic")
+        locked = connection.execute(
+            staff_queries.LOCK_STATION_BICYCLE, (bicycle_id, person["station_id"])
+        ).fetchone()
+        if locked is None:
+            raise HTTPException(403, "Этот велосипед не относится к вашему пункту.")
+        parameters = staff_parameters(person, bicycle_id)
+        parameters["reason"] = reason.strip()
+        saved = connection.execute(staff_queries.SUBMIT_WRITE_OFF, parameters).fetchone()
+        if saved is None:
+            raise HTTPException(409, "Велосипед уже списан.")
+    return finish_action(request, "Заявка на списание отправлена администратору.")
+
+
+@router.post("/write-offs/{record_id}/review")
+def review_write_off(
+    request: Request, record_id: int, decision: str = Form(), note: str = Form(""), csrf: str = Form(),
+):
+    check_csrf(request, csrf)
+    if decision not in ("approved", "rejected"):
+        raise HTTPException(400, "Выберите решение по заявке.")
+    with connect_database() as connection:
+        person = require_role(connection, request, "station_administrator")
+        locked = connection.execute(
+            staff_queries.LOCK_WRITE_OFF_BICYCLE, (record_id, person["station_id"])
+        ).fetchone()
+        if locked is None:
+            raise HTTPException(403, "Эта заявка не относится к вашему пункту.")
+        parameters = staff_parameters(person, record_id)
+        parameters.update(decision=decision, note=note.strip() or None)
+        saved = connection.execute(staff_queries.DECIDE_WRITE_OFF, parameters).fetchone()
+        if saved is None:
+            raise HTTPException(409, "Заявка уже рассмотрена либо велосипед занят, списан или имеет незавершённые работы.")
+        if decision == "approved":
+            connection.execute(staff_queries.SET_BICYCLE_STATUS, ("written_off", saved["bicycle_id"]))
+    return finish_action(request, "Решение по заявке на списание сохранено.")
+
+
+@router.post("/damage/{record_id}/review")
+def review_damage(
+    request: Request, record_id: int, decision: str = Form(), transfer: bool = Form(False), csrf: str = Form(),
+):
+    check_csrf(request, csrf)
+    if decision not in ("approved", "rejected"):
+        raise HTTPException(400, "Выберите решение по повреждению.")
+    with connect_database() as connection:
+        person = require_role(connection, request, "station_administrator")
+        parameters = staff_parameters(person, record_id)
+        parameters.update(decision=decision, transfer=transfer and decision == "approved")
+        saved = connection.execute(staff_queries.REVIEW_DAMAGE, parameters).fetchone()
+        if saved is None:
+            raise HTTPException(409, "Повреждение уже рассмотрено, относится к другому пункту, имеет платёж или требует указать ответственного.")
+    return finish_action(request, "Решение по повреждению сохранено.")
+
+
+@router.post("/staff/requests")
+def send_staff_request(request: Request, recipient: int = Form(), text: str = Form(), csrf: str = Form()):
+    check_csrf(request, csrf)
+    message = text.strip()
+    if not 1 <= len(message) <= 1000:
+        raise HTTPException(400, "Напишите сообщение длиной до 1000 символов.")
+    with connect_database() as connection:
+        person = find_account(connection, request.session.get("account"))
+        if person is None or person["role"] not in ("rental_assistant", "station_administrator"):
+            raise HTTPException(403, "У этой учётной записи нет доступа к действию.")
+        saved = connection.execute(
+            staff_queries.SEND_REQUEST, (person["person_id"], message, recipient)
+        ).fetchone()
+        if saved is None:
+            raise HTTPException(409, "Выберите работающего специалиста поддержки.")
+    return finish_action(request, "Запрос отправлен в поддержку.")

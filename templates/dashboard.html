@@ -11,6 +11,44 @@
 <p class="dashboard-link"><a class="button-link" href="/bicycles">Найти велосипед</a></p>
 {% endif %}
 
+{% if station_bicycles %}
+<details class="filters staff-panel">
+    <summary>Подать заявку на списание</summary>
+    <form class="ticket-form" action="/write-offs" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Велосипед
+            <select name="bicycle_id" required>
+                <option value="">Выберите велосипед</option>
+                {% for bicycle in station_bicycles if bicycle.status != 'written_off' %}
+                <option value="{{ bicycle.bicycle_id }}">{{ bicycle.model }} · {{ bicycle.serial_number }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>Причина <textarea name="reason" rows="2" required></textarea></label>
+        <div><button type="submit">Отправить заявку</button></div>
+    </form>
+</details>
+{% endif %}
+
+{% if support_specialists %}
+<details class="filters staff-panel">
+    <summary>Написать в техподдержку</summary>
+    <form class="ticket-form" action="/staff/requests" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Специалист
+            <select name="recipient" required>
+                <option value="">Выберите специалиста</option>
+                {% for specialist in support_specialists %}
+                <option value="{{ specialist.employee_id }}">{{ specialist.forename }} {{ specialist.surname }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>Сообщение <textarea name="text" rows="3" maxlength="1000" required></textarea></label>
+        <div><button type="submit">Отправить запрос</button></div>
+    </form>
+</details>
+{% endif %}
+
 {% for section in sections %}
 <section class="results dashboard-section">
     <div class="results-heading"><h2>{{ section.title }}</h2></div>
@@ -18,11 +56,13 @@
     <div class="table-scroll">
         <table>
             <thead>
-                <tr>{% for key, label in section.columns %}<th scope="col">{{ label }}</th>{% endfor %}</tr>
+                <tr>{% for key, label in section.columns %}<th scope="col">{{ label }}</th>{% endfor %}
+                    {% if section.actions %}<th scope="col">Действия</th>{% endif %}</tr>
             </thead>
             <tbody>
                 {% for row in section.rows %}
-                <tr>{% for key, label in section.columns %}<td>{{ row[key] | display }}</td>{% endfor %}</tr>
+                <tr>{% for key, label in section.columns %}<td>{{ row[key] | display }}</td>{% endfor %}
+                    {% if section.actions %}<td>{% include "staff_actions.html" %}</td>{% endif %}</tr>
                 {% endfor %}
             </tbody>
         </table>

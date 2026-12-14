@@ -1,0 +1,63 @@
+{% if section.actions == 'rentals' and row.status in ('booked', 'active') %}
+<form action="/rentals/{{ row.rental_id }}/handover" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if row.status == 'booked' %}
+    <button class="small-button" name="action" value="issue">Выдать</button>
+    {% else %}
+    <button class="small-button" name="action" value="return">Принять возврат</button>
+    {% endif %}
+</form>
+{% elif section.actions == 'jobs' %}
+    {% if row.status == 'pending' and row.employee_id in (none, person.person_id) %}
+    <form action="/service-jobs/{{ row.service_job_id }}/change" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="small-button" name="action" value="start">Начать работу</button>
+    </form>
+    {% elif row.status == 'in_progress' and row.employee_id == person.person_id %}
+    <form action="/service-jobs/{{ row.service_job_id }}/change" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="small-button" name="action" value="finish">Завершить работу</button>
+    </form>
+    <details class="row-action">
+        <summary>Добавить повреждение</summary>
+        <form class="row-form" action="/service-jobs/{{ row.service_job_id }}/damage" method="post">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <label>Описание <input name="description" required></label>
+            <label>Причина <input name="cause" required></label>
+            <label>Ответственный
+                <select name="responsibility">
+                    <option value="company">Компания</option>
+                    {% if row.job_type != 'scheduled_maintenance' %}
+                    <option value="customer">Клиент</option>
+                    {% endif %}
+                </select>
+            </label>
+            <button class="small-button" type="submit">Записать</button>
+        </form>
+    </details>
+    {% else %}—{% endif %}
+{% elif section.actions == 'write_offs' and row.status == 'pending' %}
+<details class="row-action">
+    <summary>Рассмотреть заявку</summary>
+    <form class="row-form" action="/write-offs/{{ row.write_off_request_id }}/review" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Примечание <input name="note"></label>
+        <div class="filter-actions">
+            <button class="small-button" name="decision" value="approved">Одобрить</button>
+            <button class="small-button secondary-button" name="decision" value="rejected">Отклонить</button>
+        </div>
+    </form>
+</details>
+{% elif section.actions == 'damage' and row.status == 'pending' %}
+<details class="row-action">
+    <summary>Рассмотреть повреждение</summary>
+    <form class="row-form" action="/damage/{{ row.damage_case_id }}/review" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="checkbox-label"><input type="checkbox" name="transfer" value="true"> Расходы несёт компания</label>
+        <div class="filter-actions">
+            <button class="small-button" name="decision" value="approved">Одобрить</button>
+            <button class="small-button secondary-button" name="decision" value="rejected">Отклонить</button>
+        </div>
+    </form>
+</details>
+{% else %}—{% endif %}

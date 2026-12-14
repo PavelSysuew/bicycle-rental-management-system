@@ -15,6 +15,10 @@ ISSUE_RENTAL = """
       AND stations.station_id = rentals.station_id AND stations.status = 'operational'
       AND bicycles.status = 'available' AND rentals.status = 'booked'
       AND rentals.start <= CURRENT_TIMESTAMP AND CURRENT_TIMESTAMP < rentals.planned_end
+      AND NOT EXISTS (
+          SELECT 1 FROM rentals AS current_rental
+          WHERE current_rental.bicycle_id = bicycles.bicycle_id AND current_rental.status = 'active'
+      )
       AND EXISTS (
           SELECT 1 FROM payments
           WHERE payments.rental_id = rentals.rental_id
@@ -55,7 +59,14 @@ START_JOB = """
       AND bicycles.bicycle_id = service_jobs.bicycle_id
       AND service_jobs.status = 'pending'
       AND (service_jobs.employee_id IS NULL OR service_jobs.employee_id = %(employee)s)
-      AND bicycles.status IN ('available', 'under_inspection', 'under_maintenance', 'under_repair')
+      AND (
+          bicycles.status = 'available'
+          OR bicycles.status = CASE service_jobs.job_type
+              WHEN 'inspection' THEN 'under_inspection'
+              WHEN 'scheduled_maintenance' THEN 'under_maintenance'
+              WHEN 'repair' THEN 'under_repair'
+          END
+      )
       AND NOT EXISTS (
           SELECT 1 FROM service_jobs AS current_job
           WHERE current_job.bicycle_id = bicycles.bicycle_id AND current_job.status = 'in_progress'
@@ -188,4 +199,13 @@ NETWORK_INCIDENTS = """
            ) AS workshop_count
     FROM stations LEFT JOIN bicycles USING (station_id)
     GROUP BY stations.station_id, stations.address ORDER BY stations.address
+"""
+
+NETWORK_STAFF = """
+    SELECT employees.forename, employees.surname, positions.description AS position, stations.address
+    FROM employees
+    JOIN positions USING (position_id)
+    LEFT JOIN stations USING (station_id)
+    WHERE employees.is_active
+    ORDER BY stations.address NULLS LAST, employees.surname, employees.forename
 """
