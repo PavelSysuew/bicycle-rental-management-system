@@ -1,0 +1,18 @@
+{
+	"nodes":[
+		{"id":"cdd27addfaa62592","type":"text","text":"Администратор пункта проката","x":-320,"y":-160,"width":250,"height":60,"color":"2"},
+		{"id":"6d10dc72773287eb","type":"text","text":"Управляющий сетью пунктов проката","x":-480,"y":-360,"width":250,"height":60,"color":"1"},
+		{"id":"7f4f2d75e56ae669","type":"text","text":"Специалисты технической поддержки","x":-640,"y":-160,"width":250,"height":60,"color":"4"},
+		{"id":"de81d0b96bfa2afe","type":"text","text":"Механик","x":-445,"y":20,"width":250,"height":60,"color":"#135696"},
+		{"id":"c9dc68df7a05664f","type":"text","text":"Сотрудник пункта проката","x":-180,"y":20,"width":250,"height":60,"color":"3"},
+		{"id":"fc08d4a8e4820915","type":"text","text":"Клиент ","x":260,"y":20,"width":250,"height":60}
+	],
+	"edges":[
+		{"id":"71e1efe4ecb62de6","fromNode":"6d10dc72773287eb","fromSide":"bottom","toNode":"cdd27addfaa62592","toSide":"top"},
+		{"id":"ac448c6a48d1d327","fromNode":"6d10dc72773287eb","fromSide":"bottom","toNode":"7f4f2d75e56ae669","toSide":"top"},
+		{"id":"3ccfc19a20a53fe7","fromNode":"cdd27addfaa62592","fromSide":"bottom","toNode":"c9dc68df7a05664f","toSide":"top"},
+		{"id":"c8feac01a2e7bc1d","fromNode":"cdd27addfaa62592","fromSide":"bottom","toNode":"de81d0b96bfa2afe","toSide":"top"},
+		{"id":"90a13b0e940e3c9f","fromNode":"c9dc68df7a05664f","fromSide":"right","toNode":"fc08d4a8e4820915","toSide":"left"},
+		{"id":"0328f81fabbef9dc","fromNode":"fc08d4a8e4820915","fromSide":"left","toNode":"c9dc68df7a05664f","toSide":"right"}
+	]
+}
