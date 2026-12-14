@@ -29,10 +29,3 @@ AS $$
       AND payments.paid_at < period_end;
 $$;
 
-
-
-SELECT station_revenue_for_period(
-    1,
-    TIMESTAMPTZ '2026-12-02 00:00+03',
-    TIMESTAMPTZ '2026-12-03 00:00+03'
-);
