@@ -4,3 +4,4 @@ jinja2
 psycopg[binary]
 python-multipart
 itsdangerous
+tzdata

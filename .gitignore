@@ -22,6 +22,7 @@ htmlcov/
 *.backup
 *.sqlite3
 pgdata/
+/benchmark-results.json
 
 # Local logs
 *.log

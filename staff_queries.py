@@ -17,7 +17,10 @@ ISSUE_RENTAL = """
       AND rentals.start <= CURRENT_TIMESTAMP AND CURRENT_TIMESTAMP < rentals.planned_end
       AND NOT EXISTS (
           SELECT 1 FROM rentals AS current_rental
-          WHERE current_rental.bicycle_id = bicycles.bicycle_id AND current_rental.status = 'active'
+          WHERE current_rental.bicycle_id = bicycles.bicycle_id
+            AND (current_rental.status = 'active'
+                OR (current_rental.status = 'completed'
+                    AND current_rental.actual_end + INTERVAL '10 minutes' > CURRENT_TIMESTAMP))
       )
       AND EXISTS (
           SELECT 1 FROM payments
@@ -44,6 +47,119 @@ ADD_INSPECTION = """
     VALUES (%s, 'inspection', 'pending')
 """
 
+SCHEDULE_MAINTENANCE = """
+    INSERT INTO service_jobs (bicycle_id, job_type, status)
+    SELECT bicycle_id, 'scheduled_maintenance', 'pending'
+    FROM bicycles WHERE bicycle_id = %s AND status <> 'written_off'
+      AND NOT EXISTS (
+          SELECT 1 FROM service_jobs WHERE service_jobs.bicycle_id = bicycles.bicycle_id
+            AND job_type = 'scheduled_maintenance' AND status IN ('pending', 'in_progress')
+      )
+    RETURNING service_job_id
+"""
+
+LOCK_DAMAGE_BICYCLE = """
+    SELECT bicycles.bicycle_id
+    FROM damage_cases JOIN service_jobs USING (service_job_id) JOIN bicycles USING (bicycle_id)
+    WHERE damage_case_id = %s AND bicycles.station_id = %s
+    FOR UPDATE OF bicycles
+"""
+
+SCHEDULE_REPAIR = """
+    INSERT INTO service_jobs (bicycle_id, job_type, status)
+    SELECT bicycle_id, 'repair', 'pending' FROM bicycles
+    WHERE bicycle_id = %s
+      AND NOT EXISTS (
+          SELECT 1 FROM service_jobs WHERE service_jobs.bicycle_id = bicycles.bicycle_id
+            AND job_type = 'repair' AND status IN ('pending', 'in_progress')
+      )
+"""
+
+ADD_COMPANY_DAMAGE_CHARGE = """
+    INSERT INTO damage_payments (damage_case_id, cost, status)
+    VALUES (%s, %s, 'awaiting_payment')
+"""
+
+RECORD_COMPANY_DAMAGE_PAYMENT = """
+    UPDATE damage_payments
+    SET method = %(method)s, paid_at = CURRENT_TIMESTAMP, status = 'paid'
+    FROM damage_cases JOIN service_jobs USING (service_job_id) JOIN bicycles USING (bicycle_id)
+    WHERE damage_payments.damage_case_id = damage_cases.damage_case_id
+      AND damage_payments.damage_payment_id = %(record)s AND bicycles.station_id = %(station)s
+      AND damage_cases.status = 'approved' AND damage_cases.responsibility = 'company'
+      AND damage_payments.status IN ('awaiting_payment', 'overdue')
+    RETURNING damage_payments.damage_payment_id
+"""
+
+FIND_REPLACEMENT_SOURCE = """
+    SELECT rentals.customer_id, rentals.start, rentals.planned_end,
+           bicycles.bicycle_id, bicycles.bicycle_type_id
+    FROM rentals JOIN bicycles USING (bicycle_id) JOIN stations ON stations.station_id = rentals.station_id
+    WHERE rental_id = %(record)s AND rentals.station_id = %(station)s
+      AND rentals.status = 'booked'
+      AND (bicycles.status <> 'available' OR EXISTS (
+          SELECT 1 FROM rentals AS previous
+          WHERE previous.bicycle_id = bicycles.bicycle_id AND previous.status = 'completed'
+            AND previous.actual_end + INTERVAL '10 minutes' > CURRENT_TIMESTAMP
+      ))
+      AND stations.status = 'operational'
+      AND rentals.start <= CURRENT_TIMESTAMP AND CURRENT_TIMESTAMP < rentals.planned_end
+    FOR UPDATE OF rentals
+"""
+
+FIND_REPLACEMENT_BICYCLE = """
+    WITH candidates AS (
+        SELECT bicycle_id, bicycle_type_id,
+               bicycle_type_id = %(bicycle_type_id)s AS same_model,
+               CASE WHEN bicycle_type_id = %(bicycle_type_id)s THEN %(start)s
+                    ELSE CURRENT_TIMESTAMP END AS starts_at,
+               CASE WHEN bicycle_type_id = %(bicycle_type_id)s THEN %(planned_end)s
+                    ELSE CURRENT_TIMESTAMP + INTERVAL '1 hour' END AS ends_at
+        FROM bicycles
+        WHERE station_id = %(station)s AND status = 'available' AND bicycle_id <> %(bicycle_id)s
+    )
+    SELECT candidates.*, bicycles.serial_number
+    FROM candidates JOIN bicycles USING (bicycle_id)
+    WHERE NOT EXISTS (
+        SELECT 1 FROM rentals
+        WHERE rentals.bicycle_id = candidates.bicycle_id
+          AND rentals.status <> 'cancelled'
+          AND ((rentals.start < candidates.ends_at + INTERVAL '10 minutes'
+                AND rentals.planned_end > candidates.starts_at - INTERVAL '10 minutes')
+               OR (rentals.status = 'completed'
+                   AND rentals.actual_end + INTERVAL '10 minutes' > CURRENT_TIMESTAMP))
+    )
+      AND (same_model OR EXISTS (
+          SELECT 1 FROM tariffs
+          WHERE tariffs.bicycle_type_id = candidates.bicycle_type_id AND tariffs.status = 'active'
+      ))
+    ORDER BY same_model DESC, bicycles.serial_number
+    LIMIT 1
+    FOR UPDATE OF bicycles NOWAIT
+"""
+
+REPLACE_SAME_MODEL = "UPDATE rentals SET bicycle_id = %s WHERE rental_id = %s"
+
+ADD_FREE_RENTAL = """
+    INSERT INTO rentals (customer_id, bicycle_id, station_id, start, planned_end, status)
+    VALUES (%(customer_id)s, %(replacement_id)s, %(station)s, %(starts_at)s, %(ends_at)s, 'booked')
+    RETURNING rental_id
+"""
+
+ADD_FREE_RENTAL_FEE = """
+    INSERT INTO payments (rental_id, tariff_id, type, cost, status, paid_at)
+    SELECT %s, tariff_id, 'rental_fee', 0, 'paid', CURRENT_TIMESTAMP
+    FROM tariffs WHERE bicycle_type_id = %s AND status = 'active'
+    ORDER BY tariff_id LIMIT 1
+    RETURNING payment_id
+"""
+
+REFUND_PAID_RENTAL = """
+    INSERT INTO payment_refunds (payment_id, cost)
+    SELECT payment_id, cost FROM payments
+    WHERE rental_id = %s AND type = 'rental_fee' AND status = 'paid' AND cost > 0
+"""
+
 LOCK_JOB_BICYCLE = """
     SELECT bicycles.bicycle_id
     FROM service_jobs JOIN bicycles USING (bicycle_id)
@@ -66,6 +182,7 @@ START_JOB = """
               WHEN 'scheduled_maintenance' THEN 'under_maintenance'
               WHEN 'repair' THEN 'under_repair'
           END
+          OR (service_jobs.job_type = 'repair' AND bicycles.status IN ('under_inspection', 'under_maintenance'))
       )
       AND NOT EXISTS (
           SELECT 1 FROM service_jobs AS current_job
@@ -87,14 +204,14 @@ COMPLETE_JOB = """
 
 RELEASE_BICYCLE = """
     UPDATE bicycles SET status = 'available'
-    WHERE bicycle_id = %s
+    WHERE bicycle_id = %s AND status IN ('under_inspection', 'under_maintenance', 'under_repair')
       AND NOT EXISTS (
           SELECT 1 FROM service_jobs
           WHERE service_jobs.bicycle_id = bicycles.bicycle_id AND status IN ('pending', 'in_progress')
       )
       AND NOT EXISTS (
           SELECT 1 FROM service_jobs JOIN damage_cases USING (service_job_id)
-          WHERE service_jobs.bicycle_id = bicycles.bicycle_id AND damage_cases.status IN ('pending', 'approved')
+          WHERE service_jobs.bicycle_id = bicycles.bicycle_id AND damage_cases.status = 'pending'
       )
       AND NOT EXISTS (
           SELECT 1 FROM write_off_requests
@@ -117,6 +234,10 @@ SUBMIT_WRITE_OFF = """
     SELECT bicycle_id, %(employee)s, %(reason)s, CURRENT_TIMESTAMP, 'pending'
     FROM bicycles
     WHERE bicycle_id = %(record)s AND station_id = %(station)s AND status <> 'written_off'
+      AND NOT EXISTS (
+          SELECT 1 FROM write_off_requests WHERE write_off_requests.bicycle_id = bicycles.bicycle_id
+            AND write_off_requests.status = 'pending'
+      )
     RETURNING write_off_request_id
 """
 
@@ -168,7 +289,16 @@ REVIEW_DAMAGE = """
       AND damage_cases.status = 'pending'
       AND (damage_cases.responsibility IS NOT NULL OR %(transfer)s OR %(decision)s = 'rejected')
       AND NOT EXISTS (SELECT 1 FROM damage_payments WHERE damage_payments.damage_case_id = damage_cases.damage_case_id)
-    RETURNING damage_cases.damage_case_id
+    RETURNING damage_cases.damage_case_id, damage_cases.responsibility, bicycles.bicycle_id
+"""
+
+COMPANY_DAMAGE_CHARGES = """
+    SELECT damage_payments.damage_payment_id, bicycles.serial_number, damage_cases.description,
+           damage_payments.cost, damage_payments.status
+    FROM damage_payments JOIN damage_cases USING (damage_case_id)
+    JOIN service_jobs USING (service_job_id) JOIN bicycles USING (bicycle_id)
+    WHERE bicycles.station_id = %s AND damage_cases.responsibility = 'company'
+    ORDER BY damage_payments.damage_payment_id DESC
 """
 
 SUPPORT_SPECIALISTS = """
@@ -208,4 +338,25 @@ NETWORK_STAFF = """
     LEFT JOIN stations USING (station_id)
     WHERE employees.is_active
     ORDER BY stations.address NULLS LAST, employees.surname, employees.forename
+"""
+
+STATION_STAFF = """
+    SELECT employee_id, forename, surname, positions.description AS position, is_active
+    FROM employees JOIN positions USING (position_id)
+    WHERE station_id = %s AND positions.name IN ('mechanic', 'rental_assistant')
+    ORDER BY surname, forename, employee_id
+"""
+
+CHANGE_STATION_STAFF = """
+    UPDATE employees SET is_active = %(is_active)s
+    FROM positions
+    WHERE employees.position_id = positions.position_id
+      AND positions.name IN ('mechanic', 'rental_assistant')
+      AND employee_id = %(record)s AND station_id = %(station)s
+    RETURNING employee_id
+"""
+
+STATION_FINANCES = """
+    SELECT rental_revenue, penalty_revenue, refunds, total_revenue
+    FROM station_revenue JOIN stations USING (address) WHERE stations.station_id = %s
 """

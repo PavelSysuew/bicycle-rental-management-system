@@ -21,13 +21,16 @@ RENTALS = """
     JOIN stations ON stations.station_id = rentals.station_id
 """
 
-CUSTOMER_RENTALS = RENTALS + " WHERE rentals.customer_id = %s ORDER BY rentals.start DESC"
-STATION_RENTALS = RENTALS + " WHERE rentals.station_id = %s ORDER BY rentals.start DESC"
+RENTAL_ORDER = " ORDER BY (rentals.status IN ('booked', 'active')) DESC, rentals.start DESC, rentals.rental_id DESC"
+CUSTOMER_RENTALS = RENTALS + " WHERE rentals.customer_id = %s" + RENTAL_ORDER
+STATION_RENTALS = RENTALS + " WHERE rentals.station_id = %s" + RENTAL_ORDER
 
 CUSTOMER_PAYMENTS = """
-    SELECT payments.rental_id, payments.type, payments.cost, payments.status
+    SELECT payments.rental_id, payments.type, payments.cost, payments.status,
+           rentals.status AS rental_status, refunded_at
     FROM payments
     JOIN rentals ON rentals.rental_id = payments.rental_id
+    LEFT JOIN payment_refunds USING (payment_id)
     WHERE rentals.customer_id = %s
     ORDER BY payments.payment_id DESC
 """
@@ -46,7 +49,8 @@ SERVICE_JOBS = """
     FROM service_jobs
     JOIN bicycles ON bicycles.bicycle_id = service_jobs.bicycle_id
     WHERE bicycles.station_id = %s
-    ORDER BY service_jobs.started_at DESC NULLS LAST, service_jobs.service_job_id DESC
+    ORDER BY (service_jobs.status <> 'completed') DESC, service_jobs.started_at DESC NULLS LAST,
+             service_jobs.service_job_id DESC
 """
 
 WRITE_OFF_REQUESTS = """
@@ -55,7 +59,8 @@ WRITE_OFF_REQUESTS = """
     FROM write_off_requests
     JOIN bicycles ON bicycles.bicycle_id = write_off_requests.bicycle_id
     WHERE bicycles.station_id = %s
-    ORDER BY write_off_requests.requested_at DESC
+    ORDER BY (write_off_requests.status = 'pending') DESC, write_off_requests.requested_at DESC,
+             write_off_requests.write_off_request_id DESC
 """
 
 DAMAGE_CASES = """
@@ -65,7 +70,7 @@ DAMAGE_CASES = """
     JOIN service_jobs ON service_jobs.service_job_id = damage_cases.service_job_id
     JOIN bicycles ON bicycles.bicycle_id = service_jobs.bicycle_id
     WHERE bicycles.station_id = %s
-    ORDER BY damage_cases.damage_case_id DESC
+    ORDER BY (damage_cases.status = 'pending') DESC, damage_cases.damage_case_id DESC
 """
 
 NETWORK_SUMMARY = """
@@ -74,21 +79,14 @@ NETWORK_SUMMARY = """
                COUNT(*) FILTER (WHERE status = 'completed') AS completed
         FROM rentals
         GROUP BY station_id
-    ),
-    station_income AS (
-        SELECT rentals.station_id, SUM(payments.cost) AS revenue
-        FROM rentals
-        JOIN payments ON payments.rental_id = rentals.rental_id
-        WHERE payments.status = 'paid'
-        GROUP BY rentals.station_id
     )
     SELECT stations.address, stations.status,
            COALESCE(rental_counts.bookings, 0) AS bookings,
            COALESCE(rental_counts.completed, 0) AS completed,
-           COALESCE(station_income.revenue, 0) AS revenue
+           station_revenue.refunds, station_revenue.total_revenue AS revenue
     FROM stations
     LEFT JOIN rental_counts ON rental_counts.station_id = stations.station_id
-    LEFT JOIN station_income ON station_income.station_id = stations.station_id
+    JOIN station_revenue USING (address)
     ORDER BY revenue DESC, stations.address
 """
 
@@ -132,9 +130,17 @@ CREATE_BOOKING = """
           SELECT 1
           FROM rentals
           WHERE rentals.bicycle_id = bicycles.bicycle_id
-            AND rentals.status IN ('booked', 'active')
+            AND rentals.status <> 'cancelled'
             AND rentals.start < %(end)s + INTERVAL '10 minutes'
-            AND rentals.planned_end > %(start)s - INTERVAL '10 minutes'
+            AND GREATEST(rentals.planned_end, rentals.actual_end) > %(start)s - INTERVAL '10 minutes'
       )
     RETURNING rental_id
+"""
+
+SEND_CUSTOMER_REQUEST = """
+    INSERT INTO requests (sent_by_customer_id, received_by, text, status)
+    SELECT %s, employees.employee_id, %s, 'pending'
+    FROM employees JOIN positions USING (position_id)
+    WHERE employees.employee_id = %s AND employees.is_active AND positions.name = 'technical_support_specialist'
+    RETURNING request_id
 """

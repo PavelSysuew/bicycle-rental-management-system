@@ -1,5 +1,3 @@
-CREATE DATABASE bucycle_rental;
-
 CREATE TABLE bicycle_types (
     bicycle_type_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     model text NOT NULL UNIQUE,

@@ -28,6 +28,13 @@
                     <input id="end_at" name="end_at" type="datetime-local"
                            value="{{ request.query_params.get('end_at', '') }}">
                 </label>
+                <label for="sort">Сортировка
+                    <select id="sort" name="sort">
+                        <option value="station" {% if sort == 'station' %}selected{% endif %}>По пункту</option>
+                        <option value="model" {% if sort == 'model' %}selected{% endif %}>По модели</option>
+                        <option value="serial" {% if sort == 'serial' %}selected{% endif %}>По серийному номеру</option>
+                    </select>
+                </label>
             </div>
 
             <div class="filter-actions">
@@ -50,7 +57,7 @@
         <section class="results" aria-labelledby="results-title">
             <div class="results-heading">
                 <h2 id="results-title">Готовы к выдаче</h2>
-                <span class="result-count">Найдено: {{ bicycles | length }}</span>
+                <span class="result-count">Найдено: {{ total }}</span>
             </div>
 
             {% if bicycles %}
@@ -84,6 +91,12 @@
                     {% endfor %}
                 </tbody>
             </table></div>
+            {% if previous_page or next_page %}
+            <nav class="filter-actions" aria-label="Страницы каталога">
+                {% if previous_page %}<a href="{{ previous_page }}">Предыдущая</a>{% endif %}
+                {% if next_page %}<a href="{{ next_page }}">Следующая</a>{% endif %}
+            </nav>
+            {% endif %}
             {% else %}
             <p class="notice">Подходящих велосипедов нет. Выберите другой пункт или время.</p>
             {% endif %}

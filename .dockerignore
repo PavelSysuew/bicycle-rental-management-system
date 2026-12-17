@@ -1,0 +1,12 @@
+**
+!requirements.txt
+!app.py
+!management.py
+!payment_queries.py
+!portal.py
+!portal_queries.py
+!staff_queries.py
+!static/
+!static/**
+!templates/
+!templates/**

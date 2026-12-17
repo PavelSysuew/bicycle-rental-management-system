@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: bicycle_rental
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+    volumes:
+      - bicycle_data:/var/lib/postgresql/data
+      - ./database:/project/database:ro
+      - ./database/docker_init.sh:/docker-entrypoint-initdb.d/10-bicycle.sh:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$${APP_DB_PASSWORD}" psql -X -h 127.0.0.1 -U bicycle_web
+          -d bicycle_rental -Atqc 'SELECT 1 FROM station_revenue LIMIT 1' >/dev/null
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  app:
+    build: .
+    environment:
+      PGHOST: db
+      PGUSER: bicycle_web
+      PGDATABASE: bicycle_rental
+      PGPASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8000}:8000"
+volumes:
+  bicycle_data:

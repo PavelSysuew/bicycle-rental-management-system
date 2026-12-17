@@ -10,8 +10,32 @@
 {% if person.role == 'customer' %}
 <p class="dashboard-link"><a class="button-link" href="/bicycles">Найти велосипед</a></p>
 {% endif %}
+{% if person.role == 'network_manager' %}
+<p class="dashboard-link">
+    <a class="button-link" href="/management/models">Модели велосипедов</a>
+    <a class="button-link" href="/management/tariffs">Тарифы</a>
+</p>
+{% endif %}
+{% if person.role in ('network_manager', 'station_administrator') %}
+<p class="dashboard-link"><a class="button-link" href="/management/bicycles">Велопарк</a></p>
+{% endif %}
 
 {% if station_bicycles %}
+<details class="filters staff-panel">
+    <summary>Назначить плановое обслуживание</summary>
+    <form class="ticket-form" action="/service-jobs/maintenance" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Велосипед
+            <select name="bicycle_id" required>
+                <option value="">Выберите велосипед</option>
+                {% for bicycle in station_bicycles if bicycle.status != 'written_off' %}
+                <option value="{{ bicycle.bicycle_id }}">{{ bicycle.model }} · {{ bicycle.serial_number }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <div><button type="submit">Запланировать обслуживание</button></div>
+    </form>
+</details>
 <details class="filters staff-panel">
     <summary>Подать заявку на списание</summary>
     <form class="ticket-form" action="/write-offs" method="post">
@@ -69,6 +93,12 @@
     </div>
     {% else %}
     <p class="notice">Записей пока нет.</p>
+    {% endif %}
+    {% if section.previous or section.next %}
+    <nav class="filter-actions" aria-label="Страницы раздела {{ section.title }}">
+        {% if section.previous %}<a href="{{ section.previous }}">Предыдущая</a>{% endif %}
+        {% if section.next %}<a href="{{ section.next }}">Следующая</a>{% endif %}
+    </nav>
     {% endif %}
 </section>
 {% endfor %}

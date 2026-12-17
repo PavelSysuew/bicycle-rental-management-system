@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Велопарк{% endblock %}
+{% block content %}
+<section class="intro">
+    <h1>Велопарк</h1>
+    <a href="/dashboard">В кабинет</a>
+</section>
+<details class="filters staff-panel">
+    <summary>Добавить велосипед</summary>
+    <form class="ticket-form" action="/management/bicycles" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Модель <select name="bicycle_type_id" required>
+            {% for model in models %}<option value="{{ model.bicycle_type_id }}">{{ model.model }}</option>{% endfor %}
+        </select></label>
+        <label>Пункт <select name="station_id" required>
+            {% for station in stations %}<option value="{{ station.station_id }}">{{ station.address }}</option>{% endfor %}
+        </select></label>
+        <label>Серийный номер <input name="serial_number" maxlength="80" required></label>
+        <label>Дата покупки <input type="date" name="purchase_date" required></label>
+        <label>Стоимость покупки, ₽ <input type="number" name="purchase_price" min="0" step="0.01" required></label>
+        <div><button type="submit">Добавить велосипед</button></div>
+    </form>
+</details>
+{% for bicycle in rows %}
+<details class="filters staff-panel">
+    <summary>{{ bicycle.serial_number }} · {{ bicycle.status | display }}</summary>
+    <form class="ticket-form" action="/management/bicycles/{{ bicycle.bicycle_id }}" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Серийный номер <input name="serial_number" value="{{ bicycle.serial_number }}" maxlength="80" required></label>
+        <label>Дата покупки <input type="date" name="purchase_date" value="{{ bicycle.purchase_date }}" required></label>
+        <label>Стоимость покупки, ₽ <input type="number" name="purchase_price" value="{{ bicycle.purchase_price }}" min="0" step="0.01" required></label>
+        <div class="filter-actions">
+            <button type="submit" name="action" value="save">Сохранить</button>
+            <button type="submit" name="action" value="delete" formnovalidate class="secondary-button">Удалить без истории</button>
+        </div>
+    </form>
+</details>
+{% endfor %}
+<nav class="filter-actions" aria-label="Страницы велопарка">
+    {% if page > 1 %}<a href="?page={{ page - 1 }}">Предыдущая</a>{% endif %}
+    {% if has_next %}<a href="?page={{ page + 1 }}">Следующая</a>{% endif %}
+</nav>
+{% endblock %}

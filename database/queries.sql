@@ -110,30 +110,23 @@ ORDER BY booking_count DESC, stations.address;
 
 
 -- Выручка каждого пункта от проката велосипедов и штрафов за просроченный возврат
-SELECT
-    stations.address,
-    COALESCE(SUM(payments.cost) FILTER (WHERE payments.type = 'rental_fee'), 0) AS rental_revenue,
-    COALESCE(SUM(payments.cost) FILTER (WHERE payments.type = 'late_return_penalty'), 0) AS penalty_revenue,
-    COALESCE(SUM(payments.cost), 0) AS total_revenue
-FROM stations
-LEFT JOIN rentals ON rentals.station_id = stations.station_id
-LEFT JOIN payments ON payments.rental_id = rentals.rental_id
-                  AND payments.status = 'paid'
-GROUP BY stations.station_id, stations.address
-ORDER BY total_revenue DESC, stations.address;
+SELECT address, rental_revenue, penalty_revenue, refunds, total_revenue
+FROM station_revenue
+ORDER BY total_revenue DESC, address;
 
 
 -- Рейтинг моделей по выручке от проката
 WITH model_revenue AS (
     SELECT 
         bicycle_types.model,
-        COALESCE(SUM(payments.cost), 0) AS rental_revenue
+        COALESCE(SUM(payments.cost), 0) - COALESCE(SUM(payment_refunds.cost), 0) AS rental_revenue
     FROM bicycle_types
     LEFT JOIN bicycles ON bicycles.bicycle_type_id = bicycle_types.bicycle_type_id
     LEFT JOIN rentals ON rentals.bicycle_id = bicycles.bicycle_id
     LEFT JOIN payments ON payments.rental_id = rentals.rental_id
                       AND payments.status = 'paid'
                       AND payments.type = 'rental_fee'
+    LEFT JOIN payment_refunds USING (payment_id)
     GROUP BY bicycle_types.bicycle_type_id, bicycle_types.model
 )
 SELECT 
@@ -164,3 +157,12 @@ SELECT
     ROUND(100.0 * late_returns / NULLIF(completed_rentals, 0), 1) AS late_return_percent
 FROM station_returns
 ORDER BY late_return_percent DESC NULLS LAST, address;
+
+
+-- Пункты с повторяющимися просрочками. Для разбора берём только пункты с двумя и более случаями.
+SELECT stations.address, count(*) AS late_returns
+FROM rentals JOIN stations USING (station_id)
+WHERE rentals.status = 'completed' AND rentals.actual_end > rentals.planned_end
+GROUP BY stations.station_id, stations.address
+HAVING count(*) >= 2
+ORDER BY late_returns DESC, stations.address;

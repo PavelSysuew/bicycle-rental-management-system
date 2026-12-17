@@ -7,6 +7,36 @@
     <button class="small-button" name="action" value="return">Принять возврат</button>
     {% endif %}
 </form>
+{% if row.status == 'booked' %}
+<details class="row-action">
+    <summary>Принять оплату</summary>
+    <form class="row-form" action="/rentals/{{ row.rental_id }}/payments" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="payment_type" value="rental_fee">
+        {% include "payment_methods.html" %}
+        <button class="small-button" type="submit">Записать оплату</button>
+    </form>
+</details>
+<details class="row-action">
+    <summary>Заменить велосипед</summary>
+    <form class="row-form" action="/rentals/{{ row.rental_id }}/replacement" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="checkbox-label"><input type="checkbox" name="consent" value="true"> Клиент согласен на другую модель на один час бесплатно</label>
+        <button class="small-button" type="submit">Найти замену</button>
+    </form>
+</details>
+{% endif %}
+{% elif section.actions == 'payments' %}
+    {% if row.refunded_at %}
+    <span>Возврат оформлен</span>
+    {% elif row.status != 'paid' and row.rental_status != 'cancelled' %}
+    <form class="row-form" action="/rentals/{{ row.rental_id }}/payments" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="payment_type" value="{{ row.type }}">
+        {% include "payment_methods.html" %}
+        <button class="small-button" type="submit">Подтвердить оплату</button>
+    </form>
+    {% else %}—{% endif %}
 {% elif section.actions == 'jobs' %}
     {% if row.status == 'pending' and row.employee_id in (none, person.person_id) %}
     <form action="/service-jobs/{{ row.service_job_id }}/change" method="post">
@@ -24,6 +54,7 @@
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <label>Описание <input name="description" required></label>
             <label>Причина <input name="cause" required></label>
+            <label>Оценка ремонта, ₽ <input type="number" name="estimate" min="0" step="0.01"></label>
             <label>Ответственный
                 <select name="responsibility">
                     <option value="company">Компания</option>
@@ -54,10 +85,26 @@
     <form class="row-form" action="/damage/{{ row.damage_case_id }}/review" method="post">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <label class="checkbox-label"><input type="checkbox" name="transfer" value="true"> Расходы несёт компания</label>
+        <label>Стоимость ремонта за счёт компании, ₽ <input type="number" name="cost" min="0" step="0.01"></label>
         <div class="filter-actions">
             <button class="small-button" name="decision" value="approved">Одобрить</button>
             <button class="small-button secondary-button" name="decision" value="rejected">Отклонить</button>
         </div>
     </form>
 </details>
+{% elif section.actions == 'company_payments' and row.status != 'paid' %}
+<form class="row-form" action="/damage-payments/{{ row.damage_payment_id }}/pay" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% include "payment_methods.html" %}
+    <button class="small-button" type="submit">Записать оплату</button>
+</form>
+{% elif section.actions == 'station_staff' %}
+<form action="/staff/{{ row.employee_id }}/activity" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if row.is_active %}
+    <button class="small-button secondary-button" name="is_active" value="false">Отключить</button>
+    {% else %}
+    <button class="small-button" name="is_active" value="true">Активировать</button>
+    {% endif %}
+</form>
 {% else %}—{% endif %}
